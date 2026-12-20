@@ -1,5 +1,7 @@
 const { MongoClient } = require('mongodb');
 
+const MAX_DEPTH = 8; // how deep comment replies can go
+
 // keep one connection between calls so we don't reconnect every request
 let clientPromise = null;
 
@@ -22,9 +24,20 @@ function getClient() {
   return clientPromise;
 }
 
-async function getPosts() {
+async function getDb() {
   const client = await getClient();
-  return client.db('anonblog').collection('posts');
+  return client.db('anonblog');
 }
 
-module.exports = { getPosts };
+// is this a valid mongo id string?
+function isId(value) {
+  return typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value);
+}
+
+// optional name, falls back to Anonymous
+function cleanName(value) {
+  const name = typeof value === 'string' ? value.trim().slice(0, 30) : '';
+  return name || 'Anonymous';
+}
+
+module.exports = { getDb, isId, cleanName, MAX_DEPTH };

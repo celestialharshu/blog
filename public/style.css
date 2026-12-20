@@ -1,0 +1,25 @@
+/* layout only: no colors, no fonts, no backgrounds */
+body { margin: 0; }
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 20px;
+  border-bottom: 1px solid black;
+}
+.header h1 { margin: 0; font-size: 1.6em; }
+.header a { margin-left: 8px; }
+
+.container { max-width: 1000px; margin: 0 auto; padding: 10px 20px; }
+.narrow { max-width: 760px; }
+
+.layout { display: flex; gap: 25px; flex-wrap: wrap; }
+.main { flex: 1 1 500px; min-width: 0; }
+.side { flex: 0 0 220px; border: 1px solid black; padding: 5px 15px; align-self: flex-start; }
+
+textarea, input[type="text"] { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+
+.post-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment { margin-top: 15px; }
+.children { margin-left: 15px; padding-left: 15px; border-left: 1px solid black; }

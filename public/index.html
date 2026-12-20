@@ -4,288 +4,66 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Anonymous Blog</title>
-  <style>
-    /* only alignment, nothing else */
-    body { max-width: 700px; margin: 0 auto; padding: 10px; }
-    h1, h2, form, #status { text-align: center; }
-    textarea { width: 100%; box-sizing: border-box; }
-    .post-text { white-space: pre-wrap; word-wrap: break-word; }
-    .post-time { text-align: right; }
-    .reply { margin-top: 12px; }
-    .children { margin-left: 25px; }
-  </style>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-  <h1>Anonymous Blog</h1>
+  <div class="header">
+    <h1>Anonymous Blog</h1>
+    <div><a href="index.html">Home</a> <a href="new.html">New Post</a></div>
+  </div>
 
-  <form id="post-form">
-    <textarea id="text" rows="6" maxlength="5000" placeholder="Write anything..." required></textarea>
-    <br><br>
-    <button type="submit" id="post-btn">Post</button>
-  </form>
+  <div class="container narrow">
+    <p id="status"></p>
 
-  <p id="status"></p>
-  <hr>
+    <h2>Top Blogs</h2>
+    <div id="top">Loading...</div>
 
-  <h2>Hot Blogs</h2>
-  <div id="hot"></div>
+    <h2>Recent Blogs</h2>
+    <div id="recent"></div>
+  </div>
 
-  <h2>Recent Blogs</h2>
-  <div id="recent"></div>
-
+  <script src="common.js"></script>
   <script>
-    var form = document.getElementById('post-form');
-    var textBox = document.getElementById('text');
-    var postBtn = document.getElementById('post-btn');
-    var statusEl = document.getElementById('status');
-    var hotEl = document.getElementById('hot');
+    var topEl = document.getElementById('top');
     var recentEl = document.getElementById('recent');
 
-    var maxDepth = 8;
-    var collapsed = {};   // which threads the person folded
-    var liked = loadLiked();
+    function makeCard(b) {
+      var card = document.createElement('div');
 
-    // remember likes in this browser so one person can't like twice
-    function loadLiked() {
-      try {
-        return JSON.parse(localStorage.getItem('liked')) || [];
-      } catch (e) {
-        return [];
-      }
+      var title = document.createElement('h3');
+      var link = el('a', b.title);
+      link.href = 'post.html?id=' + b.id;
+      title.appendChild(link);
+
+      card.appendChild(title);
+      card.appendChild(el('div', 'By ' + b.author + ' \u2022 ' + fullDate(b.createdAt)));
+      card.appendChild(el('p', b.body, 'post-text'));
+      card.appendChild(el('div', 'Likes: ' + b.likes + ' \u2022 Comments: ' + b.commentCount));
+      card.appendChild(document.createElement('hr'));
+      return card;
     }
 
-    function saveLiked() {
-      try {
-        localStorage.setItem('liked', JSON.stringify(liked));
-      } catch (e) {}
-    }
-
-    // turn plain text into nodes, making links clickable (safe, no innerHTML)
-    function addTextWithLinks(parent, text) {
-      var urlRegex = /(https?:\/\/[^\s]+)/g;
-      var parts = text.split(urlRegex);
-      for (var i = 0; i < parts.length; i++) {
-        if (i % 2 === 1) {
-          var a = document.createElement('a');
-          a.href = parts[i];
-          a.textContent = parts[i];
-          a.target = '_blank';
-          a.rel = 'noopener noreferrer nofollow';
-          parent.appendChild(a);
-        } else if (parts[i]) {
-          parent.appendChild(document.createTextNode(parts[i]));
-        }
-      }
-    }
-
-    function makeButton(label, onClick) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = label;
-      b.addEventListener('click', onClick);
-      return b;
-    }
-
-    function likeLabel(post) {
-      var done = liked.indexOf(post.id) !== -1;
-      return '\u25B2 ' + (done ? 'Liked' : 'Like') + ' (' + post.likes + ')';
-    }
-
-    function toggleLike(post, btn) {
-      var already = liked.indexOf(post.id) !== -1;
-
-      btn.disabled = true;
-      fetch('/api/like', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: post.id, action: already ? 'unlike' : 'like' })
-      })
-        .then(function (res) {
-          if (!res.ok) throw new Error('failed');
-          return res.json();
-        })
-        .then(function (data) {
-          post.likes = data.likes;
-          if (already) liked.splice(liked.indexOf(post.id), 1);
-          else liked.push(post.id);
-          saveLiked();
-          btn.textContent = likeLabel(post);
-        })
-        .catch(function () {
-          statusEl.textContent = 'Could not like. Try again.';
-        })
-        .then(function () {
-          btn.disabled = false;
-        });
-    }
-
-    // send a new blog (parentId = null) or a reply
-    function sendPost(text, parentId) {
-      statusEl.textContent = 'Posting...';
-
-      return fetch('/api/posts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: text, parentId: parentId })
-      })
-        .then(function (res) {
-          if (!res.ok) throw new Error('failed');
-          statusEl.textContent = '';
-          return true;
-        })
-        .catch(function () {
-          statusEl.textContent = 'Could not post. Try again.';
-          return false;
-        });
-    }
-
-    // builds one blog or reply, and all replies under it
-    function buildNode(post, repliesByParent) {
-      var isReply = post.parentId !== null;
-      var children = repliesByParent[post.id] || [];
-
-      var box = document.createElement('div');
-      box.className = isReply ? 'reply' : 'post';
-
-      var body = document.createElement('div');
-      body.className = 'post-text';
-      if (isReply) body.appendChild(document.createTextNode('\u21B3 '));
-      addTextWithLinks(body, post.text);
-
-      var time = document.createElement('div');
-      time.className = 'post-time';
-      time.textContent = new Date(post.createdAt).toLocaleString();
-
-      box.appendChild(body);
-      box.appendChild(time);
-
-      // the replies, which can be folded
-      var childBox = document.createElement('div');
-      childBox.className = 'children';
-      childBox.hidden = !!collapsed[post.id];
-      children.forEach(function (c) {
-        childBox.appendChild(buildNode(c, repliesByParent));
-      });
-
-      // reply form, hidden until Reply is pressed
-      var formBox = document.createElement('div');
-      formBox.hidden = true;
-      var replyText = document.createElement('textarea');
-      replyText.rows = 3;
-      replyText.maxLength = 5000;
-      var sendBtn = makeButton('Post Reply', function () {
-        var text = replyText.value.trim();
-        if (!text) return;
-        sendBtn.disabled = true;
-        sendPost(text, post.id).then(function (ok) {
-          sendBtn.disabled = false;
-          if (ok) loadPosts();
-        });
-      });
-      var cancelBtn = makeButton('Cancel', function () {
-        formBox.hidden = true;
-      });
-      formBox.appendChild(replyText);
-      formBox.appendChild(sendBtn);
-      formBox.appendChild(document.createTextNode(' '));
-      formBox.appendChild(cancelBtn);
-
-      // buttons under the text
-      var actions = document.createElement('div');
-
-      var likeBtn = makeButton(likeLabel(post), function () {
-        toggleLike(post, likeBtn);
-      });
-      actions.appendChild(likeBtn);
-
-      if (post.depth < maxDepth) {
-        actions.appendChild(document.createTextNode(' '));
-        actions.appendChild(makeButton('Reply', function () {
-          formBox.hidden = !formBox.hidden;
-          if (!formBox.hidden) replyText.focus();
-        }));
-      }
-
-      if (children.length > 0) {
-        actions.appendChild(document.createTextNode(' '));
-        var foldBtn = makeButton('', function () {
-          collapsed[post.id] = !collapsed[post.id];
-          childBox.hidden = collapsed[post.id];
-          foldBtn.textContent = foldLabel();
-        });
-        var foldLabel = function () {
-          return collapsed[post.id] ? '[+] ' + children.length + ' replies' : '[-]';
-        };
-        foldBtn.textContent = foldLabel();
-        actions.appendChild(foldBtn);
-      }
-
-      if (!isReply) {
-        actions.appendChild(document.createTextNode(' Replies: ' + post.replyCount));
-      }
-
-      box.appendChild(actions);
-      box.appendChild(formBox);
-      box.appendChild(childBox);
-      return box;
-    }
-
-    function renderList(container, posts, emptyText) {
+    function renderList(container, blogs, emptyText) {
       container.innerHTML = '';
-
-      if (posts.length === 0) {
+      if (blogs.length === 0) {
         container.textContent = emptyText;
         return;
       }
-
-      posts.forEach(function (p) {
-        // group replies by who they answer
-        var repliesByParent = {};
-        p.replies.forEach(function (r) {
-          if (!repliesByParent[r.parentId]) repliesByParent[r.parentId] = [];
-          repliesByParent[r.parentId].push(r);
-        });
-
-        container.appendChild(buildNode(p, repliesByParent));
-        container.appendChild(document.createElement('hr'));
+      blogs.forEach(function (b) {
+        container.appendChild(makeCard(b));
       });
     }
 
-    function loadPosts() {
-      fetch('/api/posts')
-        .then(function (res) { return res.json(); })
-        .then(function (data) {
-          if (!data || !Array.isArray(data.recent)) {
-            statusEl.textContent = 'Could not load posts.';
-            return;
-          }
-          maxDepth = data.maxDepth || maxDepth;
-          renderList(hotEl, data.hot, 'No hot blogs yet. Like or reply to a blog to make it hot.');
-          renderList(recentEl, data.recent, 'No posts yet. Be the first one!');
-        })
-        .catch(function () {
-          statusEl.textContent = 'Could not load posts.';
-        });
-    }
-
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-
-      var text = textBox.value.trim();
-      if (!text) return;
-
-      postBtn.disabled = true;
-      sendPost(text, null).then(function (ok) {
-        postBtn.disabled = false;
-        if (ok) {
-          textBox.value = '';
-          loadPosts();
-        }
+    getJson('/api/blogs')
+      .then(function (data) {
+        renderList(topEl, data.top, 'No top blogs yet. Like or comment on a blog to make it top.');
+        renderList(recentEl, data.recent, 'No blogs yet. Be the first to write one!');
+      })
+      .catch(function () {
+        topEl.textContent = '';
+        showStatus('Could not load blogs.');
       });
-    });
-
-    loadPosts();
   </script>
 
 </body>

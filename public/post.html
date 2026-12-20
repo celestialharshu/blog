@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blog - Anonymous Blog</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div class="header">
+    <h1>Anonymous Blog</h1>
+    <div><a href="index.html">Home</a> <a href="new.html">New Post</a></div>
+  </div>
+
+  <div class="container">
+    <div class="layout">
+
+      <div class="main">
+        <p><a href="index.html">&larr; Back to Home</a></p>
+        <p id="status"></p>
+
+        <div id="blog">Loading...</div>
+
+        <div id="comment-area" hidden>
+          <hr>
+          <h2 id="comments-title">Comments</h2>
+          <div id="comment-form"></div>
+          <div id="comments"></div>
+        </div>
+      </div>
+
+      <div class="side">
+        <h3>Popular Posts</h3>
+        <div id="popular"></div>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    var postId = new URLSearchParams(location.search).get('id');
+    var maxDepth = 8;
+
+    var blogEl = document.getElementById('blog');
+    var commentArea = document.getElementById('comment-area');
+    var commentsTitle = document.getElementById('comments-title');
+    var commentsEl = document.getElementById('comments');
+    var popularEl = document.getElementById('popular');
+
+    function renderBlog(b) {
+      document.title = b.title + ' - Anonymous Blog';
+      blogEl.innerHTML = '';
+
+      blogEl.appendChild(el('h1', b.title));
+      blogEl.appendChild(el('div', 'By ' + b.author + ' \u2022 ' + fullDate(b.createdAt)));
+
+      var body = el('p', '', 'post-text');
+      addTextWithLinks(body, b.body);
+      blogEl.appendChild(body);
+
+      blogEl.appendChild(makeLikeButton('blog', b));
+    }
+
+    function renderPopular(list) {
+      popularEl.innerHTML = '';
+      if (list.length === 0) {
+        popularEl.textContent = 'No posts yet.';
+        return;
+      }
+      list.forEach(function (p) {
+        var row = document.createElement('p');
+        var link = el('a', p.title);
+        link.href = 'post.html?id=' + p.id;
+        row.appendChild(link);
+        popularEl.appendChild(row);
+      });
+    }
+
+    // send a comment (parentId = null) or a reply to a comment
+    function sendComment(text, parentId, name, button) {
+      saveName(name);
+      button.disabled = true;
+      showStatus('Posting...');
+
+      return postJson('/api/comments', {
+        postId: postId,
+        parentId: parentId,
+        text: text,
+        author: name
+      })
+        .then(function () {
+          showStatus('');
+          loadPage();
+          return true;
+        })
+        .catch(function () {
+          showStatus('Could not post. Try again.');
+          return false;
+        })
+        .then(function (ok) {
+          button.disabled = false;
+          return ok;
+        });
+    }
+
+    // one comment with its replies underneath
+    function buildComment(c, byParent) {
+      var replies = byParent[c.id] || [];
+
+      var box = el('div', '', 'comment');
+
+      var head = document.createElement('div');
+      head.appendChild(el('strong', c.author));
+      var when = el('span', ' \u2022 ' + timeAgo(c.createdAt));
+      when.title = fullDate(c.createdAt);
+      head.appendChild(when);
+      box.appendChild(head);
+
+      var text = el('div', '', 'post-text');
+      addTextWithLinks(text, c.text);
+      box.appendChild(text);
+
+      // reply form, hidden until Reply is clicked
+      var formBox = document.createElement('div');
+      formBox.hidden = true;
+      var replyName = makeNameInput();
+      var replyText = document.createElement('textarea');
+      replyText.rows = 3;
+      replyText.maxLength = 2000;
+      replyText.placeholder = 'Write a reply...';
+      var sendBtn = makeButton('Post Reply', function () {
+        var value = replyText.value.trim();
+        if (value) sendComment(value, c.id, replyName.value, sendBtn);
+      });
+      var cancelBtn = makeButton('Cancel', function () {
+        formBox.hidden = true;
+      });
+      formBox.appendChild(replyName);
+      formBox.appendChild(replyText);
+      formBox.appendChild(sendBtn);
+      formBox.appendChild(document.createTextNode(' '));
+      formBox.appendChild(cancelBtn);
+
+      var actions = document.createElement('div');
+      actions.appendChild(makeLikeButton('comment', c));
+
+      if (c.depth < maxDepth) {
+        actions.appendChild(document.createTextNode(' '));
+        var replyLink = el('a', 'Reply');
+        replyLink.href = '#';
+        replyLink.addEventListener('click', function (e) {
+          e.preventDefault();
+          formBox.hidden = !formBox.hidden;
+          if (!formBox.hidden) replyText.focus();
+        });
+        actions.appendChild(replyLink);
+      }
+
+      box.appendChild(actions);
+      box.appendChild(formBox);
+
+      if (replies.length > 0) {
+        var childBox = el('div', '', 'children');
+        replies.forEach(function (r) {
+          childBox.appendChild(buildComment(r, byParent));
+        });
+        box.appendChild(childBox);
+      }
+
+      return box;
+    }
+
+    function renderComments(comments) {
+      commentsTitle.textContent = 'Comments (' + comments.length + ')';
+      commentsEl.innerHTML = '';
+
+      var byParent = {};
+      var topLevel = [];
+      comments.forEach(function (c) {
+        if (c.parentId) {
+          if (!byParent[c.parentId]) byParent[c.parentId] = [];
+          byParent[c.parentId].push(c);
+        } else {
+          topLevel.push(c);
+        }
+      });
+
+      // newest comment first, replies stay oldest first
+      topLevel.reverse().forEach(function (c) {
+        commentsEl.appendChild(buildComment(c, byParent));
+      });
+    }
+
+    // the "write a comment" box, built once
+    function setupCommentForm() {
+      var box = document.getElementById('comment-form');
+      var text = document.createElement('textarea');
+      text.rows = 3;
+      text.maxLength = 2000;
+      text.placeholder = 'Write a comment...';
+      var name = makeNameInput();
+      var btn = makeButton('Post Comment', function () {
+        var value = text.value.trim();
+        if (!value) return;
+        sendComment(value, null, name.value, btn).then(function (ok) {
+          if (ok) text.value = '';
+        });
+      });
+      box.appendChild(text);
+      box.appendChild(name);
+      box.appendChild(btn);
+    }
+
+    function loadPage() {
+      getJson('/api/blogs?id=' + encodeURIComponent(postId))
+        .then(function (data) {
+          maxDepth = data.maxDepth || maxDepth;
+          renderBlog(data.blog);
+          renderComments(data.comments);
+          renderPopular(data.popular);
+          commentArea.hidden = false;
+        })
+        .catch(function () {
+          blogEl.textContent = '';
+          showStatus('Could not load this blog.');
+        });
+    }
+
+    if (!postId) {
+      blogEl.textContent = 'No blog selected.';
+    } else {
+      setupCommentForm();
+      loadPage();
+    }
+  </script>
+
+</body>
+</html>

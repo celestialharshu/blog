@@ -1,5 +1,8 @@
 const { ObjectId } = require('mongodb');
-const { getPosts } = require('./_db');
+const { getDb, isId } = require('./_db');
+
+// what can be liked, and where it lives
+const collections = { blog: 'blogs', comment: 'comments' };
 
 module.exports = async function handler(req, res) {
   try {
@@ -10,15 +13,15 @@ module.exports = async function handler(req, res) {
 
     const body = req.body || {};
 
-    if (typeof body.id !== 'string' || !/^[a-f0-9]{24}$/i.test(body.id)) {
-      return res.status(400).json({ error: 'Bad id' });
+    if (!collections[body.type] || !isId(body.id)) {
+      return res.status(400).json({ error: 'Bad request' });
     }
 
     const change = body.action === 'unlike' ? -1 : 1;
-    const posts = await getPosts();
+    const db = await getDb();
 
     // likes never go below zero
-    const updated = await posts.findOneAndUpdate(
+    const updated = await db.collection(collections[body.type]).findOneAndUpdate(
       { _id: new ObjectId(body.id) },
       [
         {
@@ -31,7 +34,7 @@ module.exports = async function handler(req, res) {
     );
 
     if (!updated) {
-      return res.status(404).json({ error: 'Post not found' });
+      return res.status(404).json({ error: 'Not found' });
     }
 
     return res.status(200).json({ likes: updated.likes });

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>New Post - Anonymous Blog</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div class="header">
+    <h1>Anonymous Blog</h1>
+    <div><a href="index.html">Home</a> <a href="new.html">New Post</a></div>
+  </div>
+
+  <div class="container narrow">
+    <h2>New Post</h2>
+
+    <form id="blog-form">
+      <input type="text" id="title" maxlength="120" placeholder="Title" required>
+      <div id="name-box"></div>
+      <textarea id="body" rows="12" maxlength="5000" placeholder="Write your blog..." required></textarea>
+      <button type="submit" id="publish-btn">Publish</button>
+    </form>
+
+    <p id="status"></p>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    var form = document.getElementById('blog-form');
+    var titleBox = document.getElementById('title');
+    var bodyBox = document.getElementById('body');
+    var publishBtn = document.getElementById('publish-btn');
+
+    var nameInput = makeNameInput();
+    document.getElementById('name-box').appendChild(nameInput);
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+
+      var title = titleBox.value.trim();
+      var body = bodyBox.value.trim();
+      if (!title || !body) return;
+
+      saveName(nameInput.value);
+      publishBtn.disabled = true;
+      showStatus('Publishing...');
+
+      postJson('/api/blogs', { title: title, body: body, author: nameInput.value })
+        .then(function (data) {
+          location.href = 'post.html?id=' + data.id;
+        })
+        .catch(function () {
+          showStatus('Could not publish. Try again.');
+          publishBtn.disabled = false;
+        });
+    });
+  </script>
+
+</body>
+</html>
