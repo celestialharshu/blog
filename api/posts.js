@@ -1,19 +1,31 @@
 const { MongoClient } = require('mongodb');
 
-// keep the connection between calls so we don't reconnect every request
-let client = null;
+// keep one connection between calls so we don't reconnect every request
+let clientPromise = null;
 
-async function getPosts() {
-  if (!client) {
-    client = new MongoClient(process.env.MONGODB_URI);
-    await client.connect();
+function getClient() {
+  if (!process.env.MONGODB_URI) {
+    throw new Error('MONGODB_URI is not set in Vercel environment variables');
   }
-  return client.db('anonblog').collection('posts');
+
+  if (!clientPromise) {
+    clientPromise = new MongoClient(process.env.MONGODB_URI, {
+      serverSelectionTimeoutMS: 5000,
+    }).connect();
+
+    // if the connection fails, forget it so the next request can retry
+    clientPromise.catch(() => {
+      clientPromise = null;
+    });
+  }
+
+  return clientPromise;
 }
 
 module.exports = async function handler(req, res) {
   try {
-    const posts = await getPosts();
+    const client = await getClient();
+    const posts = client.db('anonblog').collection('posts');
 
     // all posts, newest first
     if (req.method === 'GET') {
@@ -48,7 +60,8 @@ module.exports = async function handler(req, res) {
     res.setHeader('Allow', 'GET, POST');
     return res.status(405).json({ error: 'Method not allowed' });
   } catch (err) {
-    console.error(err);
+    // this line shows up in Vercel -> Logs
+    console.error('posts api error:', err.message);
     return res.status(500).json({ error: 'Server error' });
   }
 };
