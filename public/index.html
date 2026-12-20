@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anonymous Blog</title>
+  <style>
+    /* only alignment, nothing else */
+    body { max-width: 700px; margin: 0 auto; padding: 10px; }
+    h1, form, #status { text-align: center; }
+    textarea { width: 100%; box-sizing: border-box; }
+    .post-text { white-space: pre-wrap; word-wrap: break-word; }
+    .post-time { text-align: right; }
+  </style>
+</head>
+<body>
+
+  <h1>Anonymous Blog</h1>
+
+  <form id="post-form">
+    <textarea id="text" rows="6" maxlength="5000" placeholder="Write anything..." required></textarea>
+    <br><br>
+    <button type="submit" id="post-btn">Post</button>
+  </form>
+
+  <p id="status"></p>
+  <hr>
+
+  <div id="posts"></div>
+
+  <script>
+    var form = document.getElementById('post-form');
+    var textBox = document.getElementById('text');
+    var postBtn = document.getElementById('post-btn');
+    var statusEl = document.getElementById('status');
+    var postsEl = document.getElementById('posts');
+
+    // turn plain text into nodes, making links clickable (safe, no innerHTML)
+    function addTextWithLinks(parent, text) {
+      var urlRegex = /(https?:\/\/[^\s]+)/g;
+      var parts = text.split(urlRegex);
+      for (var i = 0; i < parts.length; i++) {
+        if (i % 2 === 1) {
+          var a = document.createElement('a');
+          a.href = parts[i];
+          a.textContent = parts[i];
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer nofollow';
+          parent.appendChild(a);
+        } else if (parts[i]) {
+          parent.appendChild(document.createTextNode(parts[i]));
+        }
+      }
+    }
+
+    function renderPosts(posts) {
+      postsEl.innerHTML = '';
+
+      if (posts.length === 0) {
+        postsEl.textContent = 'No posts yet. Be the first one!';
+        return;
+      }
+
+      posts.forEach(function (p) {
+        var box = document.createElement('div');
+
+        var body = document.createElement('div');
+        body.className = 'post-text';
+        addTextWithLinks(body, p.text);
+
+        var time = document.createElement('div');
+        time.className = 'post-time';
+        time.textContent = new Date(p.createdAt).toLocaleString();
+
+        box.appendChild(body);
+        box.appendChild(time);
+        box.appendChild(document.createElement('hr'));
+        postsEl.appendChild(box);
+      });
+    }
+
+    function loadPosts() {
+      fetch('/api/posts')
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+          if (Array.isArray(data)) renderPosts(data);
+          else statusEl.textContent = 'Could not load posts.';
+        })
+        .catch(function () {
+          statusEl.textContent = 'Could not load posts.';
+        });
+    }
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+
+      var text = textBox.value.trim();
+      if (!text) return;
+
+      postBtn.disabled = true;
+      statusEl.textContent = 'Posting...';
+
+      fetch('/api/posts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: text })
+      })
+        .then(function (res) {
+          if (!res.ok) throw new Error('failed');
+          textBox.value = '';
+          statusEl.textContent = '';
+          loadPosts();
+        })
+        .catch(function () {
+          statusEl.textContent = 'Could not post. Try again.';
+        })
+        .then(function () {
+          postBtn.disabled = false;
+        });
+    });
+
+    loadPosts();
+  </script>
+
+</body>
+</html>
